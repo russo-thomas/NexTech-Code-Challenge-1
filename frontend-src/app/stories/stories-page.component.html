@@ -1,0 +1,61 @@
+<main class="container">
+  <h1>Newest Hacker News stories</h1>
+
+  <input
+    #searchBox
+    type="search"
+    class="search"
+    placeholder="Search story titles…"
+    aria-label="Search stories"
+    (input)="onSearch(searchBox.value)"
+  />
+
+  @if (vm$ | async; as vm) {
+    @if (vm.status === 'loading') {
+      <p class="status" role="status">Loading stories…</p>
+    } @else if (vm.status === 'error') {
+      <p class="status error" role="alert">
+        Couldn't load stories.
+        <button type="button" data-test="retry" (click)="retry()">Try again</button>
+      </p>
+    } @else {
+      @if (vm.result.items.length === 0) {
+        <p class="status" data-test="empty">No stories match your search.</p>
+      } @else {
+        <ol class="stories" [attr.start]="(vm.result.page - 1) * vm.result.pageSize + 1">
+          @for (story of vm.result.items; track story.id) {
+            <li data-test="story">
+              @if (story.url) {
+                <a class="title" [href]="story.url" target="_blank" rel="noopener noreferrer">{{ story.title }}</a>
+              } @else {
+                <span class="title">{{ story.title }}</span>
+                <em class="no-link">(no link)</em>
+              }
+              <div class="meta">
+                by {{ story.author }} · {{ story.postedAt | date: 'medium' }} ·
+                <a [href]="story.discussionUrl" target="_blank" rel="noopener noreferrer">discussion</a>
+              </div>
+            </li>
+          }
+        </ol>
+      }
+
+      <nav class="pager" aria-label="Pagination">
+        <button type="button" data-test="prev" [disabled]="vm.result.page <= 1" (click)="goToPage(vm.result.page - 1)">
+          Previous
+        </button>
+        <span data-test="page-info">
+          Page {{ vm.result.page }} of {{ vm.result.totalPages || 1 }} ({{ vm.result.totalCount }} stories)
+        </span>
+        <button
+          type="button"
+          data-test="next"
+          [disabled]="vm.result.page >= vm.result.totalPages"
+          (click)="goToPage(vm.result.page + 1)"
+        >
+          Next
+        </button>
+      </nav>
+    }
+  }
+</main>

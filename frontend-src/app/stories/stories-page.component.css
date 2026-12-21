@@ -1,0 +1,11 @@
+.container { max-width: 760px; margin: 0 auto; padding: 1.5rem 1rem; font-family: system-ui, sans-serif; }
+.search { width: 100%; box-sizing: border-box; padding: 0.6rem 0.8rem; font-size: 1rem; margin-bottom: 1rem; }
+.stories { padding-left: 2rem; }
+.stories li { margin-bottom: 0.9rem; }
+.title { font-weight: 600; }
+.no-link { color: #777; margin-left: 0.25rem; }
+.meta { color: #666; font-size: 0.85rem; margin-top: 0.15rem; }
+.status { padding: 1rem 0; }
+.status.error { color: #b00020; }
+.pager { display: flex; align-items: center; justify-content: space-between; margin-top: 1.5rem; }
+.pager button { padding: 0.4rem 0.9rem; }

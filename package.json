@@ -1,0 +1,22 @@
+{
+  "name": "hn-reader",
+  "version": "1.0.0",
+  "description": "Angular front end + ASP.NET Core API for browsing the newest Hacker News stories with search and paging.",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+ "scripts": {
+  "start": "concurrently -n api,web -c blue,green \"npm:start:api\" \"npm:start:web\"",
+  "start:api": "dotnet watch run --project src/HackerNews.Api --urls http://localhost:5000",
+  "start:web": "npm --prefix hn-client start -- --proxy-config proxy.conf.json",
+  "test": "dotnet test tests/HackerNews.Api.Tests && npm --prefix hn-client test -- --watch=false"
+},
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
