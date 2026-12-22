@@ -87,17 +87,71 @@ export class App {}
 
 ## Deploy to Azure (single Web App)
 
-```bash
-cd hn-client && ng build                      # output: dist/hn-client/browser
-mkdir -p ../src/HackerNews.Api/wwwroot && cp -r dist/hn-client/browser/* ../src/HackerNews.Api/wwwroot/
-cd .. && az webapp up --name <unique-name> --runtime "DOTNETCORE:10.0" --sku F1 --resource-group <rg> \
-   --location eastus --src-path src/HackerNews.Api
+The ASP.NET Core app serves the Angular build from `wwwroot` and the API from `/api`, so both run on one Linux App Service. Run the following from the repository root in PowerShell. It publishes the Angular app first, copies it into the API project, publishes the combined app, and deploys a ZIP containing the published files.
+
+### Create the Azure resources (once)
+
+Prerequisites: Azure CLI, .NET 10 SDK, Node.js, and an authenticated Azure account. Choose a subscription and region where both the Linux `F1` tier and .NET 10 runtime are available.
+
+```powershell
+az login
+az account set --subscription "<subscription-id-or-name>"
+if ($LASTEXITCODE -ne 0) { throw "Could not select the Azure subscription" }
+
+$resourceGroup = "hn-reader-rg"
+$location = "eastus2"
+$planName = "hn-reader-plan"
+$appName = "<globally-unique-app-name>"
+
+az group create --name $resourceGroup --location $location
+if ($LASTEXITCODE -ne 0) { throw "Could not create the resource group" }
+
+az appservice plan create --name $planName --resource-group $resourceGroup `
+  --location $location --is-linux --sku F1
+if ($LASTEXITCODE -ne 0) { throw "Could not create the Linux App Service plan" }
+
+# Confirm DOTNETCORE:10.0 is listed before creating the app.
+az webapp list-runtimes --os linux --runtime dotnet --output table
+
+az webapp create --name $appName --resource-group $resourceGroup `
+  --plan $planName --runtime "DOTNETCORE:10.0"
+if ($LASTEXITCODE -ne 0) { throw "Could not create the Web App" }
 ```
+
+The app name must be globally unique. `F1` is the free, shared tier with limited resources and no production SLA; apps may have cold starts. Confirm its availability for Linux in your selected region before creating the plan. App Service starts the published ASP.NET Core app automatically; no custom startup command is needed.
+
+### Build and deploy (repeat for each release)
+
+```powershell
+$ErrorActionPreference = "Stop"
+
+npm --prefix hn-client ci
+if ($LASTEXITCODE -ne 0) { throw "Angular dependency installation failed" }
+
+npm --prefix hn-client run build
+if ($LASTEXITCODE -ne 0) { throw "Angular build failed" }
+
+New-Item -ItemType Directory -Force src\HackerNews.Api\wwwroot | Out-Null
+Copy-Item hn-client\dist\hn-client\browser\* src\HackerNews.Api\wwwroot\ -Recurse -Force
+
+dotnet publish src\HackerNews.Api\HackerNews.Api.csproj --configuration Release --output publish
+if ($LASTEXITCODE -ne 0) { throw "ASP.NET Core publish failed" }
+
+if (Test-Path hn-reader.zip) { Remove-Item hn-reader.zip -Force }
+Compress-Archive -Path publish\* -DestinationPath hn-reader.zip
+if ($LASTEXITCODE -ne 0) { throw "Could not package the published app" }
+
+az webapp deploy --name $appName --resource-group $resourceGroup `
+  --src-path hn-reader.zip --type zip --track-status false --enriched-errors true
+if ($LASTEXITCODE -ne 0) { throw "Azure deployment failed" }
+```
+
+`--track-status false` returns when Azure accepts the ZIP; the deployment and app warm-up may take a few minutes. Open `https://<app-name>.azurewebsites.net` after deployment. If startup fails, inspect the deployment and application logs in the Azure portal. Do not deploy only the Angular `dist` folder: the Web App also needs the published API.
 
 ## How I used AI
 
 ### Key prompts
-Planning - Using Claude I fed in the AC from the email.  Asked AI to break this into back-end and front-end work, propose the architecture, caching strategy and test plan." |
+Planning - Using Claude I fed in the AC from the email.  Asked AI to break this into back-end and front-end work, proposed the architecture, caching strategy and test plan." |
 Coding - Write the C# service that fetches the newest 200 stories with bounded concurrency and caches them.
 Coding - Write the Angular page using one RxJS view-model with loading/error/ready states.
 Testing - Cover all code, test for edge cases such as but not limited to  missing URLs, deleted/dead items, null items, page past the end, cache stampede etc.
@@ -118,6 +172,7 @@ Testing - Cover all code, test for edge cases such as but not limited to  missin
 - Excluded malformed upstream timestamps & backend regression tests
 - Added a cache-expiry regression test that confirms stories reload from upstream after expiration.
 - Strengthened Angular retry test to verify the retry makes a second request and clears the error state.
+- Had Copilot devise css changes to improve the look of the landing page
 
 ### Rejected
 - Per-request upstream fetching (too slow, rate-limit risk) and a distributed cache like Redis (overkill for one instance).

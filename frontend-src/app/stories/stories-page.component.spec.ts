@@ -106,6 +106,20 @@ describe('StoriesPageComponent', () => {
     expect(searchCalls).toEqual([{ page: 1, pageSize: 20, search: 'angular' }]);
   });
 
+  it('clears the search and restores the unfiltered stories', async () => {
+    await render();
+    const input = query<HTMLInputElement>('input[type="search"]')!;
+    input.value = 'angular';
+    input.dispatchEvent(new Event('input'));
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_DEBOUNCE_MS + 100));
+
+    query<HTMLButtonElement>('[data-test="clear-search"]')!.click();
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_DEBOUNCE_MS + 100));
+
+    expect(input.value).toBe('');
+    expect(api.calls.at(-1)).toEqual({ page: 1, pageSize: 20, search: '' });
+  });
+
   it('shows an empty state when nothing matches', async () => {
     api.response$ = of(pageOf(1, 0, []));
     await render();

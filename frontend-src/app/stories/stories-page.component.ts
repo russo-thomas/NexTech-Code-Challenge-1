@@ -24,9 +24,7 @@ interface StoryQuery {
 }
 
 type ViewModel =
-  | { status: 'loading' }
-  | { status: 'error' }
-  | { status: 'ready'; result: PagedResult<Story> };
+  { status: 'loading' } | { status: 'error' } | { status: 'ready'; result: PagedResult<Story> };
 
 @Component({
   selector: 'app-stories-page',
@@ -37,8 +35,12 @@ type ViewModel =
 })
 export class StoriesPageComponent {
   private readonly api = inject(StoriesService);
-  private readonly query$ = new BehaviorSubject<StoryQuery>({ page: 1, search: '' });
+  private readonly query$ = new BehaviorSubject<StoryQuery>({
+    page: 1,
+    search: '',
+  });
   private readonly searchInput$ = new Subject<string>();
+  readonly skeletonRows = [1, 2, 3, 4, 5];
 
   /** switchMap cancels in-flight requests, so a slow old response can never overwrite a newer one. */
   readonly vm$ = this.query$.pipe(
@@ -64,6 +66,12 @@ export class StoriesPageComponent {
 
   onSearch(term: string): void {
     this.searchInput$.next(term);
+  }
+
+  clearSearch(searchInput: HTMLInputElement): void {
+    searchInput.value = '';
+    this.onSearch('');
+    searchInput.focus();
   }
 
   goToPage(page: number): void {

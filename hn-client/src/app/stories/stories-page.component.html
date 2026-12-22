@@ -1,61 +1,193 @@
-<main class="container">
-  <h1>Newest Hacker News stories</h1>
+<main class="page-shell">
+  <header class="site-header">
+    <a class="brand" href="https://news.ycombinator.com" target="_blank" rel="noopener noreferrer">
+      <span class="brand-mark" aria-hidden="true">hn</span>
+      <span>HN <span class="brand-light">Reader</span></span>
+    </a>
+    <a
+      class="source-link"
+      href="https://news.ycombinator.com"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      Hacker News
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5 3h8v8M13 3 6 10M11 9v4H3V5h4" />
+      </svg>
+    </a>
+  </header>
 
-  <input
-    #searchBox
-    type="search"
-    class="search"
-    placeholder="Search story titles…"
-    aria-label="Search stories"
-    (input)="onSearch(searchBox.value)"
-  />
-
-  @if (vm$ | async; as vm) {
-    @if (vm.status === 'loading') {
-      <p class="status" role="status">Loading stories…</p>
-    } @else if (vm.status === 'error') {
-      <p class="status error" role="alert">
-        Couldn't load stories.
-        <button type="button" data-test="retry" (click)="retry()">Try again</button>
+  <section class="hero" aria-labelledby="page-title">
+    <div class="hero-copy">
+      <p class="eyebrow">
+        <span class="live-dot" aria-hidden="true"></span> Latest from the front page
       </p>
-    } @else {
-      @if (vm.result.items.length === 0) {
-        <p class="status" data-test="empty">No stories match your search.</p>
-      } @else {
-        <ol class="stories" [attr.start]="(vm.result.page - 1) * vm.result.pageSize + 1">
-          @for (story of vm.result.items; track story.id) {
-            <li data-test="story">
-              @if (story.url) {
-                <a class="title" [href]="story.url" target="_blank" rel="noopener noreferrer">{{ story.title }}</a>
-              } @else {
-                <span class="title">{{ story.title }}</span>
-                <em class="no-link">(no link)</em>
-              }
-              <div class="meta">
-                by {{ story.author }} · {{ story.postedAt | date: 'medium' }} ·
-                <a [href]="story.discussionUrl" target="_blank" rel="noopener noreferrer">discussion</a>
-              </div>
-            </li>
-          }
-        </ol>
-      }
+      <h1 id="page-title">Ideas worth<br /><span>your attention.</span></h1>
+      <p class="hero-description">
+        A thoughtful window into what builders, founders, and curious minds are reading right now.
+      </p>
+    </div>
+  </section>
 
-      <nav class="pager" aria-label="Pagination">
-        <button type="button" data-test="prev" [disabled]="vm.result.page <= 1" (click)="goToPage(vm.result.page - 1)">
-          Previous
-        </button>
-        <span data-test="page-info">
-          Page {{ vm.result.page }} of {{ vm.result.totalPages || 1 }} ({{ vm.result.totalCount }} stories)
-        </span>
-        <button
-          type="button"
-          data-test="next"
-          [disabled]="vm.result.page >= vm.result.totalPages"
-          (click)="goToPage(vm.result.page + 1)"
-        >
-          Next
-        </button>
-      </nav>
+  <section class="feed" aria-labelledby="feed-title">
+    <div class="feed-header">
+      <div>
+        <p class="section-kicker">The daily signal</p>
+        <h2 id="feed-title">Newest stories</h2>
+      </div>
+      <label class="search-control">
+        <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="8.8" cy="8.8" r="5.8" />
+          <path d="m13.2 13.2 4 4" />
+        </svg>
+        <input
+          #searchBox
+          type="search"
+          placeholder="Search story titles"
+          aria-label="Search stories by title"
+          (input)="onSearch(searchBox.value)"
+          (keydown.escape)="clearSearch(searchBox)"
+        />
+        @if (searchBox.value) {
+          <button
+            type="button"
+            class="clear-search"
+            data-test="clear-search"
+            aria-label="Clear search"
+            (click)="clearSearch(searchBox)"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4 4 8 8m0-8-8 8" />
+            </svg>
+          </button>
+        }
+      </label>
+    </div>
+
+    @if (vm$ | async; as vm) {
+      @if (vm.status === 'loading') {
+        <div class="loading-state" role="status">
+          <span class="visually-hidden">Loading stories…</span>
+          <div class="story-list skeleton-list" aria-hidden="true">
+            @for (row of skeletonRows; track row) {
+              <div class="skeleton-row"></div>
+            }
+          </div>
+        </div>
+      } @else if (vm.status === 'error') {
+        <div class="empty-state error-state" role="alert">
+          <span class="state-icon" aria-hidden="true">!</span>
+          <h3>Couldn't load stories</h3>
+          <p>Something interrupted the connection. Give it another try.</p>
+          <button type="button" class="button button-primary" data-test="retry" (click)="retry()">
+            Try again
+          </button>
+        </div>
+      } @else {
+        @if (vm.result.items.length === 0) {
+          <div class="empty-state" data-test="empty">
+            <span class="state-icon search-state-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <circle cx="10.8" cy="10.8" r="6.8" />
+                <path d="m16 16 4.5 4.5M8.2 10.8h5.2" />
+              </svg>
+            </span>
+            <h3>No stories found</h3>
+            <p>Try a different search or clear the current filter.</p>
+            @if (searchBox.value) {
+              <button
+                type="button"
+                class="button button-secondary"
+                (click)="clearSearch(searchBox)"
+              >
+                Clear search
+              </button>
+            }
+          </div>
+        } @else {
+          <ol class="story-list" [attr.start]="(vm.result.page - 1) * vm.result.pageSize + 1">
+            @for (story of vm.result.items; track story.id; let index = $index) {
+              <li class="story-row" data-test="story">
+                <span class="story-rank" aria-hidden="true">{{
+                  (vm.result.page - 1) * vm.result.pageSize + index + 1
+                }}</span>
+                <article class="story-content">
+                  @if (story.url) {
+                    <a
+                      class="title story-title"
+                      [href]="story.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {{ story.title }}
+                    </a>
+                  } @else {
+                    <span class="title story-title">{{ story.title }}</span>
+                    <span class="text-post">(no link)</span>
+                  }
+                  <div class="story-meta">
+                    <span
+                      >by <span class="story-author">{{ story.author }}</span></span
+                    >
+                    <span class="meta-divider" aria-hidden="true">·</span>
+                    <time [attr.datetime]="story.postedAt">{{
+                      story.postedAt | date: 'MMM d, y, h:mm a'
+                    }}</time>
+                    <span class="meta-divider" aria-hidden="true">·</span>
+                    <a
+                      class="discussion-link"
+                      [href]="story.discussionUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Discuss
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M2.5 3.5h11v8h-6l-3.5 2v-2h-1.5zM5 6.5h6M5 8.8h4" />
+                      </svg>
+                    </a>
+                  </div>
+                </article>
+              </li>
+            }
+          </ol>
+        }
+
+        <nav class="pager" aria-label="Story pagination">
+          <button
+            type="button"
+            class="button button-secondary pager-button"
+            data-test="prev"
+            [disabled]="vm.result.page <= 1"
+            (click)="goToPage(vm.result.page - 1)"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5" /></svg>
+            <span>Previous</span>
+          </button>
+          <span class="page-info" data-test="page-info">
+            <span class="page-label">Page</span>{{ ' ' }}<strong>{{ vm.result.page }}</strong
+            >{{ ' ' }}<span>of {{ vm.result.totalPages || 1 }}</span>
+            <span class="page-separator" aria-hidden="true"></span>
+            {{ ' ' }}<span>{{ vm.result.totalCount }} stories</span>
+          </span>
+          <button
+            type="button"
+            class="button button-secondary pager-button"
+            data-test="next"
+            [disabled]="vm.result.page >= vm.result.totalPages"
+            (click)="goToPage(vm.result.page + 1)"
+          >
+            <span>Next</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+          </button>
+        </nav>
+      }
     }
-  }
+  </section>
+
+  <footer class="site-footer">
+    <span>Made for the endlessly curious.</span>
+    <a href="https://news.ycombinator.com" target="_blank" rel="noopener noreferrer"
+      >Powered by Hacker News</a
+    >
+  </footer>
 </main>
