@@ -3,8 +3,10 @@ using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.Configure<HackerNewsOptions>(
-    builder.Configuration.GetSection(HackerNewsOptions.SectionName));
+builder.Services.AddSingleton<IValidateOptions<HackerNewsOptions>, HackerNewsOptionsValidator>();
+builder.Services.AddOptions<HackerNewsOptions>()
+    .Bind(builder.Configuration.GetSection(HackerNewsOptions.SectionName))
+    .ValidateOnStart();
 
 builder.Services.AddControllers();
 builder.Services.AddMemoryCache();

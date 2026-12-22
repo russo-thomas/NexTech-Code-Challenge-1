@@ -14,6 +14,9 @@ internal sealed class FakeHackerNewsClient : IHackerNewsClient
     public int IdsCalls => Volatile.Read(ref _idsCalls);
     public int ItemCalls => Volatile.Read(ref _itemCalls);
     public TimeSpan Latency { get; set; } = TimeSpan.Zero;
+    public bool FailIdsRequest { get; set; }
+    public bool FailItemRequests { get; set; }
+    public int? TimeoutItemRequestId { get; set; }
 
     public FakeHackerNewsClient AddStory(
         int id,
@@ -50,13 +53,14 @@ internal sealed class FakeHackerNewsClient : IHackerNewsClient
     {
         Interlocked.Increment(ref _idsCalls);
         if (Latency > TimeSpan.Zero) await Task.Delay(Latency, ct);
+        if (FailIdsRequest) throw new HttpRequestException("Simulated upstream failure.");
         return _ids.ToList();
     }
 
     public async Task<HackerNewsItem?> GetItemAsync(int id, CancellationToken ct)
     {
         Interlocked.Increment(ref _itemCalls);
-        if (_timeouts.Contains(id))
+        if (FailItemRequests || _timeouts.Contains(id) || TimeoutItemRequestId == id)
             throw new TaskCanceledException("Upstream timed out.");
         return await Task.FromResult(_items.GetValueOrDefault(id));
     }

@@ -128,16 +128,19 @@ describe('StoriesPageComponent', () => {
     expect(query<HTMLButtonElement>('[data-test="next"]')?.disabled).toBe(true);
   });
 
-  it('shows an error with a retry button when the request fails', async () => {
+  it('retries the request from the error state', async () => {
     api.response$ = throwError(() => new Error('boom'));
     await render();
 
     expect(el().textContent).toContain("Couldn't load stories");
+    expect(api.calls).toHaveLength(1);
 
     api.response$ = of(pageOf(1, 1, [story(1, null)]));
     query<HTMLButtonElement>('[data-test="retry"]')!.click();
     await render();
 
+    expect(api.calls).toHaveLength(2);
+    expect(el().textContent).not.toContain("Couldn't load stories");
     expect(el().querySelectorAll('[data-test="story"]').length).toBe(1);
   });
 });

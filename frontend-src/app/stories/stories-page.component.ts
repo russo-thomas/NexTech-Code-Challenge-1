@@ -35,10 +35,7 @@ type ViewModel =
 })
 export class StoriesPageComponent {
   private readonly api = inject(StoriesService);
-  private readonly query$ = new BehaviorSubject<StoryQuery>({
-    page: 1,
-    search: '',
-  });
+  private readonly query$ = new BehaviorSubject<StoryQuery>({ page: 1, search: '' });
   private readonly searchInput$ = new Subject<string>();
   readonly skeletonRows = [1, 2, 3, 4, 5];
 

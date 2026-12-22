@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using HackerNews.Api.Services;
 
 namespace HackerNews.Api.Tests;
@@ -36,6 +37,14 @@ public class HackerNewsClientTests
 
         Assert.Equal([3, 2, 1], ids);
         Assert.Equal("https://hn.test/v0/newstories.json", Assert.Single(handler.Requests));
+    }
+
+    [Fact]
+    public async Task GetNewStoryIdsAsync_rejects_null_payload()
+    {
+        var sut = new HackerNewsClient(new StubFactory(new StubHandler(_ => "null")));
+
+        await Assert.ThrowsAsync<JsonException>(() => sut.GetNewStoryIdsAsync(default));
     }
 
     [Fact]

@@ -10,4 +10,6 @@ public sealed class HackerNewsOptions
     /// <summary>Upper bound on simultaneous item requests to Hacker News.</summary>
     public int MaxConcurrency { get; set; } = 10;
     public TimeSpan CacheDuration { get; set; } = TimeSpan.FromMinutes(5);
+    /// <summary>How long a previous successful result may be served after refresh failures.</summary>
+    public TimeSpan StaleCacheDuration { get; set; } = TimeSpan.FromMinutes(30);
 }

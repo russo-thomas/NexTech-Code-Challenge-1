@@ -1,5 +1,6 @@
 using HackerNews.Api.Services;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace HackerNews.Api.Tests;
@@ -9,15 +10,18 @@ public class StoryServiceTests
     private static StoryService CreateSut(
         IHackerNewsClient client,
         int maxStories = 200,
-        TimeSpan? cacheDuration = null) =>
+        TimeSpan? cacheDuration = null,
+        TimeSpan? staleCacheDuration = null) =>
         new(client,
             new MemoryCache(new MemoryCacheOptions()),
             Options.Create(new HackerNewsOptions
             {
                 MaxStories = maxStories,
                 MaxConcurrency = 4,
-                CacheDuration = cacheDuration ?? TimeSpan.FromMinutes(5)
-            }));
+                CacheDuration = cacheDuration ?? TimeSpan.FromMinutes(5),
+                StaleCacheDuration = staleCacheDuration ?? TimeSpan.FromMinutes(30)
+            }),
+            NullLogger<StoryService>.Instance);
 
     private static FakeHackerNewsClient ClientWithStories(int count)
     {
@@ -196,6 +200,86 @@ public class StoryServiceTests
         Assert.Equal([1], initial.Items.Select(story => story.Id));
         Assert.Equal([1, 2], refreshed.Items.Select(story => story.Id));
         Assert.Equal(2, client.IdsCalls);
+    }
+
+    [Fact]
+    public async Task Serves_recent_stale_stories_when_refresh_fails()
+    {
+        var client = ClientWithStories(2);
+        var sut = CreateSut(
+            client,
+            cacheDuration: TimeSpan.FromMilliseconds(50),
+            staleCacheDuration: TimeSpan.FromSeconds(5));
+
+        var initial = await sut.GetNewestAsync(1, 20, null, default);
+        await Task.Delay(TimeSpan.FromMilliseconds(100));
+        client.FailIdsRequest = true;
+
+        var stale = await sut.GetNewestAsync(1, 20, null, default);
+        var staleAgain = await sut.GetNewestAsync(1, 20, null, default);
+
+        Assert.Equal(initial.Items.Select(story => story.Id), stale.Items.Select(story => story.Id));
+        Assert.Equal(stale.Items.Select(story => story.Id), staleAgain.Items.Select(story => story.Id));
+        Assert.Equal(2, client.IdsCalls);
+    }
+
+    [Fact]
+    public async Task Serves_stale_stories_when_every_item_refresh_fails()
+    {
+        var client = ClientWithStories(2);
+        var sut = CreateSut(
+            client,
+            cacheDuration: TimeSpan.FromMilliseconds(50),
+            staleCacheDuration: TimeSpan.FromSeconds(5));
+
+        var initial = await sut.GetNewestAsync(1, 20, null, default);
+        await Task.Delay(TimeSpan.FromMilliseconds(100));
+        client.FailItemRequests = true;
+
+        var stale = await sut.GetNewestAsync(1, 20, null, default);
+
+        Assert.Equal(initial.Items.Select(story => story.Id), stale.Items.Select(story => story.Id));
+        Assert.Equal(2, client.IdsCalls);
+        Assert.Equal(4, client.ItemCalls);
+    }
+
+    [Fact]
+    public async Task Partial_refresh_does_not_replace_the_last_complete_stale_snapshot()
+    {
+        var client = ClientWithStories(2);
+        var sut = CreateSut(
+            client,
+            cacheDuration: TimeSpan.FromMilliseconds(50),
+            staleCacheDuration: TimeSpan.FromSeconds(5));
+
+        var initial = await sut.GetNewestAsync(1, 20, null, default);
+        await Task.Delay(TimeSpan.FromMilliseconds(100));
+        client.TimeoutItemRequestId = 2;
+        var partial = await sut.GetNewestAsync(1, 20, null, default);
+
+        Assert.Equal([1], partial.Items.Select(story => story.Id));
+
+        await Task.Delay(TimeSpan.FromMilliseconds(100));
+        client.FailIdsRequest = true;
+        var stale = await sut.GetNewestAsync(1, 20, null, default);
+
+        Assert.Equal(initial.Items.Select(story => story.Id), stale.Items.Select(story => story.Id));
+    }
+
+    [Fact]
+    public async Task Does_not_serve_stale_stories_after_stale_window_expires()
+    {
+        var client = ClientWithStories(1);
+        var sut = CreateSut(
+            client,
+            cacheDuration: TimeSpan.FromMilliseconds(40),
+            staleCacheDuration: TimeSpan.FromMilliseconds(40));
+
+        await sut.GetNewestAsync(1, 20, null, default);
+        await Task.Delay(TimeSpan.FromMilliseconds(120));
+        client.FailIdsRequest = true;
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => sut.GetNewestAsync(1, 20, null, default));
     }
 
     [Fact]

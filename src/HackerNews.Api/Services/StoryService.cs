@@ -12,12 +12,15 @@ namespace HackerNews.Api.Services;
 public sealed class StoryService(
     IHackerNewsClient client,
     IMemoryCache cache,
-    IOptions<HackerNewsOptions> options) : IStoryService
+    IOptions<HackerNewsOptions> options,
+    ILogger<StoryService> logger) : IStoryService
 {
     private const string CacheKey = "newest-stories";
 
     private readonly HackerNewsOptions _options = options.Value;
     private readonly SemaphoreSlim _loadLock = new(1, 1); // prevents a cache stampede on expiry
+    // Kept separately from the expiring cache so a recent complete result can cover an upstream outage.
+    private CachedStories? _lastSuccessful;
 
     public async Task<PagedResult<Story>> GetNewestAsync(int page, int pageSize, string? search, CancellationToken ct)
     {
@@ -43,16 +46,52 @@ public sealed class StoryService(
         if (cache.TryGetValue(CacheKey, out IReadOnlyList<Story>? cached) && cached is not null)
             return cached;
 
+        // Serialize refreshes, then check again because another request may have refreshed while we waited.
         await _loadLock.WaitAsync(ct);
         try
         {
-            // Another caller may have populated the cache while we waited.
             if (cache.TryGetValue(CacheKey, out cached) && cached is not null)
                 return cached;
 
-            var stories = await LoadStoriesAsync(ct);
-            cache.Set(CacheKey, stories, _options.CacheDuration);
-            return stories;
+            StoryLoadResult loadResult;
+            try
+            {
+                loadResult = await LoadStoriesAsync(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // A disconnected caller should not receive stale data in place of cancellation.
+                throw;
+            }
+            catch (Exception ex) when (IsUpstreamFailure(ex))
+            {
+                if (_options.StaleCacheDuration > TimeSpan.Zero && _lastSuccessful is { } stale)
+                {
+                    var staleRemaining = _options.StaleCacheDuration - (DateTimeOffset.UtcNow - stale.LoadedAt);
+                    if (staleRemaining > TimeSpan.Zero)
+                    {
+                        // Back off refresh attempts without allowing stale responses past their configured expiry.
+                        var retryAfter = staleRemaining < _options.CacheDuration
+                            ? staleRemaining
+                            : _options.CacheDuration;
+                        cache.Set(CacheKey, stale.Stories, retryAfter);
+                        logger.LogWarning(
+                            ex,
+                            "Hacker News refresh failed; serving cached stories from {LoadedAt}.",
+                            stale.LoadedAt);
+                        return stale.Stories;
+                    }
+                }
+
+                throw;
+            }
+
+            var loadedAt = DateTimeOffset.UtcNow;
+            cache.Set(CacheKey, loadResult.Stories, _options.CacheDuration);
+            // Partial results are useful briefly, but only complete loads replace the outage fallback snapshot.
+            if (!loadResult.HasItemFailures)
+                _lastSuccessful = new CachedStories(loadResult.Stories, loadedAt);
+            return loadResult.Stories;
         }
         finally
         {
@@ -60,29 +99,33 @@ public sealed class StoryService(
         }
     }
 
-    private async Task<IReadOnlyList<Story>> LoadStoriesAsync(CancellationToken ct)
+    private async Task<StoryLoadResult> LoadStoriesAsync(CancellationToken ct)
     {
         var ids = await client.GetNewStoryIdsAsync(ct);
 
+        // Keep upstream fan-out bounded; individual item failures are tracked for fallback decisions below.
         using var throttle = new SemaphoreSlim(_options.MaxConcurrency);
         var fetches = ids.Take(_options.MaxStories).Select(async id =>
         {
             await throttle.WaitAsync(ct);
             try
             {
-                return await client.GetItemAsync(id, ct);
+                return new ItemFetchResult(await client.GetItemAsync(id, ct), Failed: false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                // Preserve caller cancellation; only upstream timeouts are treated as item failures.
                 throw;
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException)
             {
-                return null; // one bad item shouldn't fail the whole list
+                logger.LogWarning(ex, "Failed to fetch Hacker News story {StoryId}; skipping it.", id);
+                return new ItemFetchResult(null, Failed: true);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException ex)
             {
-                return null; // an upstream timeout should not fail the whole list
+                logger.LogWarning(ex, "Hacker News timed out fetching story {StoryId}; skipping it.", id);
+                return new ItemFetchResult(null, Failed: true);
             }
             finally
             {
@@ -90,12 +133,18 @@ public sealed class StoryService(
             }
         });
 
-        var items = await Task.WhenAll(fetches); // Task.WhenAll preserves order => newest first
-        return items.Where(IsDisplayableStory)
+        var fetchResults = await Task.WhenAll(fetches); // Task.WhenAll preserves order => newest first
+        // Null items can be legitimately deleted; only an all-request failure indicates an upstream outage.
+        if (fetchResults.Length > 0 && fetchResults.All(result => result.Failed))
+            throw new HttpRequestException("All Hacker News story item requests failed.");
+
+        var stories = fetchResults.Select(result => result.Item)
+            .Where(IsDisplayableStory)
             .Select(TryToStory)
             .Where(story => story is not null)
             .Select(story => story!)
             .ToList();
+        return new StoryLoadResult(stories, fetchResults.Any(result => result.Failed));
     }
 
     private static bool IsDisplayableStory(HackerNewsItem? item) =>
@@ -117,6 +166,7 @@ public sealed class StoryService(
         }
         catch (ArgumentOutOfRangeException)
         {
+            // Ignore malformed timestamps without failing the rest of the feed.
             return null;
         }
     }
@@ -127,4 +177,13 @@ public sealed class StoryService(
         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
             ? uri.AbsoluteUri
             : null;
+
+    private static bool IsUpstreamFailure(Exception exception) =>
+        exception is HttpRequestException or JsonException or OperationCanceledException;
+
+    private sealed record ItemFetchResult(HackerNewsItem? Item, bool Failed);
+
+    private sealed record StoryLoadResult(IReadOnlyList<Story> Stories, bool HasItemFailures);
+
+    private sealed record CachedStories(IReadOnlyList<Story> Stories, DateTimeOffset LoadedAt);
 }
