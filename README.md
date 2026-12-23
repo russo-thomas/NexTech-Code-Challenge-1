@@ -142,7 +142,8 @@ dotnet publish src\HackerNews.Api\HackerNews.Api.csproj --configuration Release 
 if ($LASTEXITCODE -ne 0) { throw "ASP.NET Core publish failed" }
 
 if (Test-Path hn-reader.zip) { Remove-Item hn-reader.zip -Force }
-Compress-Archive -Path publish\* -DestinationPath hn-reader.zip
+# Use tar so ZIP entries have forward-slash paths for the Linux App Service host.
+tar.exe -a -c -f hn-reader.zip -C publish .
 if ($LASTEXITCODE -ne 0) { throw "Could not package the published app" }
 
 az webapp deploy --name $appName --resource-group $resourceGroup `
